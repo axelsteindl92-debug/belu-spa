@@ -1,0 +1,874 @@
+import React, { useState, useEffect } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, getDocs, query, where } from 'firebase/firestore';
+
+// Configuración de Firebase y variables de entorno
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+// Inicialización de la aplicación de Firebase
+let app, db, auth;
+if (Object.keys(firebaseConfig).length > 0) {
+    app = initializeApp(firebaseConfig);
+    db = getFirestore(app);
+    auth = getAuth(app);
+}
+
+const App = () => {
+    const [activeTab, setActiveTab] = useState('stock');
+    const [userId, setUserId] = useState(null);
+    const [loading, setLoading] = useState(true);
+
+    // Estados para el inventario
+    const [products, setProducts] = useState([]);
+    const [newProductName, setNewProductName] = useState('');
+    const [newProductPrice, setNewProductPrice] = useState('');
+    const [newProductStock, setNewProductStock] = useState('');
+
+    // Estados para el cálculo de costos
+    const [calcServiceCost, setCalcServiceCost] = useState('');
+    const [calcProductCost, setCalcProductCost] = useState('');
+    const [calcResults, setCalcResults] = useState(null);
+    const [calcError, setCalcError] = useState('');
+
+    // Estados para los servicios definidos
+    const [definedServices, setDefinedServices] = useState([]);
+    const [newDefinedService, setNewDefinedService] = useState({ name: '', price: '', duration: '' });
+
+    // Estados para el registro de ventas de servicios
+    const [services, setServices] = useState([]);
+
+    // Estados para los gastos
+    const [expenses, setExpenses] = useState([]);
+    const [newExpenseDescription, setNewExpenseDescription] = useState('');
+    const [newExpenseAmount, setNewExpenseAmount] = useState('');
+    const [newExpenseCategory, setNewExpenseCategory] = useState('');
+    const [expenseCategories, setExpenseCategories] = useState(['Alquiler', 'Expensas', 'Internet', 'ABL', 'Agua', 'Luz', 'Sistema contable', 'Publicidad', 'Cafés e insumos', 'Otros']);
+
+    // Estados para los clientes
+    const [clients, setClients] = useState([]);
+    const [newClientName, setNewClientName] = useState('');
+    const [newClientLastName, setNewClientLastName] = useState('');
+    const [newClientPhone, setNewClientPhone] = useState('');
+    const [newClientEmail, setNewClientEmail] = useState('');
+    const [editingClient, setEditingClient] = useState(null);
+    const [marketingIdeas, setMarketingIdeas] = useState('');
+    const [showMarketingModal, setShowMarketingModal] = useState(false);
+
+    // Estados para el personal (empleados)
+    const [performers, setPerformers] = useState([]);
+    const [newPerformerName, setNewPerformerName] = useState('');
+    const [newPerformerEmail, setNewPerformerEmail] = useState('');
+    const [editingPerformer, setEditingPerformer] = useState(null);
+
+    // Estados para los turnos
+    const [appointments, setAppointments] = useState([]);
+    const [newAppointment, setNewAppointment] = useState({ date: '', time: '', serviceId: '', clientId: '', performerId: '', price: '' });
+    const [editingAppointment, setEditingAppointment] = useState(null);
+    const [showEmailModal, setShowEmailModal] = useState(false);
+    const [emailContent, setEmailContent] = useState('');
+    const [generatingContent, setGeneratingContent] = useState(false);
+
+    // Estados para los resúmenes
+    const [totalExpenses, setTotalExpenses] = useState(0);
+    const [performerEarnings, setPerformerEarnings] = useState({});
+    const [companyEarnings, setCompanyEarnings] = useState(0);
+    const [expenseAnalysis, setExpenseAnalysis] = useState('');
+    const [showExpenseAnalysis, setShowExpenseAnalysis] = useState(false);
+
+    // Inicialización de la autenticación y carga de datos
+    useEffect(() => {
+        if (!auth) {
+            setLoading(false);
+            return;
+        }
+        const unsubscribe = auth.onAuthStateChanged(async (user) => {
+            if (user) {
+                setUserId(user.uid);
+            } else {
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Error al iniciar sesión:", error);
+                }
+            }
+            setLoading(false);
+        });
+        return () => unsubscribe();
+    }, []);
+
+    // Escuchar cambios en Firestore
+    useEffect(() => {
+        if (!userId || !db) return;
+        const productsColRef = collection(db, `artifacts/${appId}/users/${userId}/products`);
+        const servicesColRef = collection(db, `artifacts/${appId}/users/${userId}/services`);
+        const expensesColRef = collection(db, `artifacts/${appId}/users/${userId}/expenses`);
+        const clientsColRef = collection(db, `artifacts/${appId}/users/${userId}/clients`);
+        const performersColRef = collection(db, `artifacts/${appId}/users/${userId}/performers`);
+        const definedServicesColRef = collection(db, `artifacts/${appId}/users/${userId}/definedServices`);
+        const appointmentsColRef = collection(db, `artifacts/${appId}/users/${userId}/appointments`);
+
+        const unsubscribeProducts = onSnapshot(productsColRef, (snapshot) => { setProducts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribeServices = onSnapshot(servicesColRef, (snapshot) => { setServices(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribeExpenses = onSnapshot(expensesColRef, (snapshot) => { setExpenses(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribeClients = onSnapshot(clientsColRef, (snapshot) => { setClients(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribePerformers = onSnapshot(performersColRef, (snapshot) => { setPerformers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribeDefinedServices = onSnapshot(definedServicesColRef, (snapshot) => { setDefinedServices(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribeAppointments = onSnapshot(appointmentsColRef, (snapshot) => { setAppointments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+
+        return () => {
+            unsubscribeProducts(); unsubscribeServices(); unsubscribeExpenses(); unsubscribeClients(); unsubscribePerformers(); unsubscribeDefinedServices(); unsubscribeAppointments();
+        };
+    }, [userId, db]);
+
+    // Calcular los resúmenes cuando cambian los datos
+    useEffect(() => {
+        const calculateTotals = () => {
+            const totalExp = expenses.reduce((sum, expense) => sum + parseFloat(expense.amount), 0);
+            setTotalExpenses(totalExp);
+            const perfEarnings = {};
+            let compEarnings = 0;
+            services.forEach(service => {
+                const performerName = performers.find(p => p.id === service.performerId)?.name || 'Desconocido';
+                if (!perfEarnings[performerName]) {
+                    perfEarnings[performerName] = 0;
+                }
+                perfEarnings[performerName] += parseFloat(service.performerEarnings);
+                compEarnings += parseFloat(service.companyEarnings);
+            });
+            setPerformerEarnings(perfEarnings);
+            setCompanyEarnings(compEarnings);
+        };
+        calculateTotals();
+    }, [expenses, services, performers]);
+
+    // Funciones de gestión de datos
+    const handleAddProduct = async () => {
+        if (!newProductName || !newProductPrice || !newProductStock) return;
+        try {
+            const productsColRef = collection(db, `artifacts/${appId}/users/${userId}/products`);
+            await addDoc(productsColRef, { name: newProductName, purchasePrice: parseFloat(newProductPrice), currentStock: parseInt(newProductStock), usageCount: 0, costPerClient: 0, createdAt: new Date() });
+            setNewProductName(''); setNewProductPrice(''); setNewProductStock('');
+        } catch (e) { console.error("Error al agregar documento: ", e); }
+    };
+
+    const handleUpdateProductUsage = async (productId) => {
+        try {
+            const productRef = doc(db, `artifacts/${appId}/users/${userId}/products`, productId);
+            const productToUpdate = products.find(p => p.id === productId);
+            if (productToUpdate) {
+                const newUsageCount = (productToUpdate.usageCount || 0) + 1;
+                const newCostPerClient = productToUpdate.purchasePrice / newUsageCount;
+                await updateDoc(productRef, { usageCount: newUsageCount, costPerClient: newCostPerClient });
+            }
+        } catch (e) { console.error("Error al actualizar documento: ", e); }
+    };
+
+    const handleProductFinished = async (productId) => {
+        try {
+            const productRef = doc(db, `artifacts/${appId}/users/${userId}/products`, productId);
+            const productToUpdate = products.find(p => p.id === productId);
+            if (productToUpdate) {
+                const costPerClient = (productToUpdate.usageCount || 0) > 0 ? productToUpdate.purchasePrice / productToUpdate.usageCount : 0;
+                await updateDoc(productRef, { costPerClient: costPerClient, currentStock: 0 });
+            }
+        } catch (e) { console.error("Error al actualizar documento: ", e); }
+    };
+    
+    // Función para el cálculo de costos
+    const handleCostCalculation = () => {
+        const serviceCost = parseFloat(calcServiceCost);
+        const productCost = parseFloat(calcProductCost);
+
+        if (isNaN(serviceCost) || isNaN(productCost) || serviceCost <= 0 || productCost < 0) {
+            setCalcError('Por favor, introduce valores numéricos válidos y positivos.');
+            setCalcResults(null);
+            return;
+        }
+
+        const totalServiceProfit = serviceCost - productCost;
+        const personalShare = totalServiceProfit * 0.60;
+        const companyShare = totalServiceProfit * 0.40;
+        const finalCompanyShare = companyShare + productCost;
+
+        setCalcResults({
+            totalCost: serviceCost,
+            personalShare: personalShare,
+            companyShare: finalCompanyShare
+        });
+        setCalcError('');
+    };
+
+    const handleAddDefinedService = async () => {
+        if (!newDefinedService.name || !newDefinedService.price || !newDefinedService.duration) return;
+        try {
+            const definedServicesColRef = collection(db, `artifacts/${appId}/users/${userId}/definedServices`);
+            await addDoc(definedServicesColRef, { name: newDefinedService.name, price: parseFloat(newDefinedService.price), duration: parseInt(newDefinedService.duration), createdAt: new Date() });
+            setNewDefinedService({ name: '', price: '', duration: '' });
+        } catch (e) { console.error("Error al agregar servicio: ", e); }
+    };
+
+    const handleAddExpense = async () => {
+        if (!newExpenseDescription || !newExpenseAmount || !newExpenseCategory) return;
+        try {
+            const expensesColRef = collection(db, `artifacts/${appId}/users/${userId}/expenses`);
+            await addDoc(expensesColRef, { description: newExpenseDescription, amount: parseFloat(newExpenseAmount), category: newExpenseCategory, date: new Date() });
+            setNewExpenseDescription(''); setNewExpenseAmount(''); setNewExpenseCategory('');
+        } catch (e) { console.error("Error al agregar gasto: ", e); }
+    };
+
+    const handleAddClient = async () => {
+        if (!newClientName || !newClientLastName || !newClientPhone || !newClientEmail) return;
+        try {
+            const clientsColRef = collection(db, `artifacts/${appId}/users/${userId}/clients`);
+            await addDoc(clientsColRef, { name: newClientName, lastName: newClientLastName, phone: newClientPhone, email: newClientEmail, points: 0, createdAt: new Date() });
+            setNewClientName(''); setNewClientLastName(''); setNewClientPhone(''); setNewClientEmail('');
+        } catch (e) { console.error("Error al agregar cliente: ", e); }
+    };
+
+    const handleEditClient = (client) => {
+        setEditingClient(client);
+        setNewClientName(client.name); setNewClientLastName(client.lastName); setNewClientPhone(client.phone); setNewClientEmail(client.email);
+    };
+
+    const handleUpdateClient = async () => {
+        if (!editingClient) return;
+        try {
+            const clientRef = doc(db, `artifacts/${appId}/users/${userId}/clients`, editingClient.id);
+            await updateDoc(clientRef, { name: newClientName, lastName: newClientLastName, phone: newClientPhone, email: newClientEmail });
+            setEditingClient(null);
+            setNewClientName(''); setNewClientLastName(''); setNewClientPhone(''); setNewClientEmail('');
+        } catch (e) { console.error("Error al actualizar cliente: ", e); }
+    };
+
+    const handleAddPerformer = async () => {
+        if (!newPerformerName || !newPerformerEmail) return;
+        try {
+            const performersColRef = collection(db, `artifacts/${appId}/users/${userId}/performers`);
+            await addDoc(performersColRef, { name: newPerformerName, email: newPerformerEmail, createdAt: new Date() });
+            setNewPerformerName(''); setNewPerformerEmail('');
+        } catch (e) { console.error("Error al agregar personal: ", e); }
+    };
+
+    const handleEditPerformer = (performer) => {
+        setEditingPerformer(performer);
+        setNewPerformerName(performer.name); setNewPerformerEmail(performer.email);
+    };
+
+    const handleUpdatePerformer = async () => {
+        if (!editingPerformer) return;
+        try {
+            const performerRef = doc(db, `artifacts/${appId}/users/${userId}/performers`, editingPerformer.id);
+            await updateDoc(performerRef, { name: newPerformerName, email: newPerformerEmail });
+            setEditingPerformer(null);
+            setNewPerformerName(''); setNewPerformerEmail('');
+        } catch (e) { console.error("Error al actualizar personal: ", e); }
+    };
+
+    const handleAddAppointment = async () => {
+        if (!newAppointment.date || !newAppointment.time || !newAppointment.serviceId || !newAppointment.performerId || !newAppointment.clientId) return;
+        try {
+            const appointmentsColRef = collection(db, `artifacts/${appId}/users/${userId}/appointments`);
+            const selectedService = definedServices.find(s => s.id === newAppointment.serviceId);
+            const selectedClient = clients.find(c => c.id === newAppointment.clientId);
+            const selectedPerformer = performers.find(p => p.id === newAppointment.performerId);
+
+            await addDoc(appointmentsColRef, {
+                date: newAppointment.date,
+                time: newAppointment.time,
+                serviceId: newAppointment.serviceId,
+                serviceName: selectedService.name,
+                price: selectedService.price,
+                duration: selectedService.duration,
+                performerId: newAppointment.performerId,
+                performerName: selectedPerformer.name,
+                clientId: newAppointment.clientId,
+                clientName: selectedClient.name,
+                clientEmail: selectedClient.email,
+                status: 'Pendiente',
+                createdAt: new Date()
+            });
+            setNewAppointment({ date: '', time: '', serviceId: '', clientId: '', performerId: '', price: '' });
+        } catch (e) { console.error("Error al agregar turno: ", e); }
+    };
+
+    const handleEditAppointment = (appointment) => {
+        setEditingAppointment(appointment);
+        setNewAppointment({
+            date: appointment.date,
+            time: appointment.time,
+            serviceId: appointment.serviceId,
+            clientId: appointment.clientId,
+            performerId: appointment.performerId,
+            price: appointment.price
+        });
+    };
+
+    const handleUpdateAppointment = async () => {
+        if (!editingAppointment) return;
+        try {
+            const appointmentRef = doc(db, `artifacts/${appId}/users/${userId}/appointments`, editingAppointment.id);
+            const selectedService = definedServices.find(s => s.id === newAppointment.serviceId);
+            const selectedClient = clients.find(c => c.id === newAppointment.clientId);
+            const selectedPerformer = performers.find(p => p.id === newAppointment.performerId);
+            await updateDoc(appointmentRef, {
+                date: newAppointment.date,
+                time: newAppointment.time,
+                serviceId: newAppointment.serviceId,
+                serviceName: selectedService.name,
+                price: parseFloat(newAppointment.price),
+                duration: selectedService.duration,
+                clientId: newAppointment.clientId,
+                clientName: selectedClient.name,
+                performerId: newAppointment.performerId,
+                performerName: selectedPerformer.name,
+            });
+            setEditingAppointment(null);
+            setNewAppointment({ date: '', time: '', serviceId: '', clientId: '', performerId: '', price: '' });
+        } catch (e) { console.error("Error al actualizar turno: ", e); }
+    };
+
+    const handleUpdateAppointmentStatus = async (appointmentId, status) => {
+        try {
+            const appointmentRef = doc(db, `artifacts/${appId}/users/${userId}/appointments`, appointmentId);
+            await updateDoc(appointmentRef, { status: status });
+            if (status === 'Completado') {
+                const appointmentToComplete = appointments.find(a => a.id === appointmentId);
+                if (appointmentToComplete) {
+                    const clientRef = doc(db, `artifacts/${appId}/users/${userId}/clients`, appointmentToComplete.clientId);
+                    const clientToUpdate = clients.find(c => c.id === appointmentToComplete.clientId);
+                    const pointsToAdd = Math.floor(parseFloat(appointmentToComplete.price) / 1000) * 10;
+                    if (clientToUpdate) {
+                        await updateDoc(clientRef, { points: (clientToUpdate.points || 0) + pointsToAdd });
+                    }
+
+                    // Registrar la venta con ganancias para el resumen financiero
+                    const servicesColRef = collection(db, `artifacts/${appId}/users/${userId}/services`);
+                    const grossProfit = parseFloat(appointmentToComplete.price);
+                    const performerEarnings = grossProfit * 0.60;
+                    const companyEarnings = grossProfit * 0.40;
+
+                    await addDoc(servicesColRef, {
+                        description: appointmentToComplete.serviceName,
+                        salePrice: parseFloat(appointmentToComplete.price),
+                        performerId: appointmentToComplete.performerId,
+                        performerEarnings: performerEarnings,
+                        companyEarnings: companyEarnings,
+                        date: new Date()
+                    });
+
+                    // Generar contenido del email
+                    const careInstructions = {
+                        'Corte': 'Lavar el cabello con productos profesionales y evitar el uso excesivo de herramientas de calor.',
+                        'Color': 'Usar champú y acondicionador para cabello teñido. Evitar lavar con agua muy caliente.',
+                        'Extensión': 'Cepillar con suavidad y evitar tirones. Usar productos especiales para extensiones.',
+                        'Manos': 'Hidratar diariamente y usar guantes para tareas domésticas.',
+                        'Pies': 'Hidratar con crema especializada y usar calzado cómodo.',
+                        'Pestañas': 'No mojar en las primeras 24 horas. Evitar rímel y productos a base de aceite.',
+                        'Masajes': 'Mantenerse hidratado y descansar. Evitar actividades intensas después de la sesión.',
+                        'Depilación': 'Exfoliar la piel 24 horas después del servicio e hidratar con frecuencia.',
+                    };
+                    const nextAppointmentSuggestion = {
+                        'Corte': 'dentro de 4 a 6 semanas',
+                        'Color': 'dentro de 6 a 8 semanas',
+                        'Extensión': 'para mantenimiento dentro de 2 a 3 semanas',
+                        'Manos': 'dentro de 2 semanas',
+                        'Pies': 'dentro de 4 semanas',
+                        'Pestañas': 'para retoque dentro de 2 a 3 semanas',
+                        'Masajes': 'dentro de 1 a 2 semanas',
+                        'Depilación': 'dentro de 3 a 4 semanas',
+                    };
+
+                    setGeneratingContent(true);
+                    const prompt = `Actúa como un asistente profesional de salón y spa. Genera un breve mensaje de seguimiento para un cliente, enfocado en el cuidado post-servicio. El mensaje debe ser amistoso y profesional. Incluye la siguiente información:
+- Nombre del cliente: ${clientToUpdate.name}
+- Servicio: ${appointmentToComplete.serviceName}
+- Performer: ${appointmentToComplete.performerName}
+- Puntos obtenidos: ${pointsToAdd}
+- Recomendaciones de cuidado post-servicio: ${careInstructions[appointmentToComplete.serviceName] || 'Consulta con tu estilista para cuidados específicos.'}
+- Sugerencia para el próximo turno: Te sugerimos agendar tu próximo turno ${nextAppointmentSuggestion[appointmentToComplete.serviceName] || 'pronto'}.
+- Oferta: Ofrece un 5% de descuento en la próxima cita.
+
+El mensaje debe ser directo, conciso y fácil de leer.`;
+
+                    const apiKey = "";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                    const payload = {
+                        contents: [{ parts: [{ text: prompt }] }],
+                    };
+
+                    try {
+                        const response = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (!response.ok) {
+                            throw new Error(`HTTP error! status: ${response.status}`);
+                        }
+
+                        const result = await response.json();
+                        const generatedText = result?.candidates?.[0]?.content?.parts?.[0]?.text || 'Error al generar el mensaje. Inténtalo de nuevo.';
+                        setEmailContent(generatedText);
+                        setShowEmailModal(true);
+                    } catch (error) {
+                        console.error("Error al llamar a la API de Gemini:", error);
+                        setEmailContent('Error al generar el mensaje. Por favor, revisa la conexión.');
+                        setShowEmailModal(true);
+                    } finally {
+                        setGeneratingContent(false);
+                    }
+                }
+            }
+        } catch (e) { console.error("Error al actualizar estado del turno: ", e); }
+    };
+
+    const handleGenerateMarketingIdeas = async () => {
+        setGeneratingContent(true);
+        const clientData = clients.map(c => `Nombre: ${c.name}, Apellido: ${c.lastName}, Puntos: ${c.points}`).join('\n');
+        const prompt = `Analiza la siguiente lista de clientes con sus puntos de fidelidad. Basándote en estos datos, genera 3 ideas de marketing para el salón (ej. promociones, ofertas especiales para clientes VIP, etc.). La respuesta debe estar en un formato de lista numerada y ser concisa.
+
+Lista de clientes:
+${clientData}`;
+
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+        const payload = {
+            contents: [{ parts: [{ text: prompt }] }],
+        };
+
+        try {
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const result = await response.json();
+            const generatedText = result?.candidates?.[0]?.content?.parts?.[0]?.text || 'Error al generar ideas de marketing. Inténtalo de nuevo.';
+            setMarketingIdeas(generatedText);
+            setShowMarketingModal(true);
+        } catch (error) {
+            console.error("Error al llamar a la API de Gemini:", error);
+            setMarketingIdeas('Error al generar las ideas. Por favor, revisa la conexión.');
+            setShowMarketingModal(true);
+        } finally {
+            setGeneratingContent(false);
+        }
+    };
+
+    const handleAnalyzeExpenses = async () => {
+        setGeneratingContent(true);
+        const expenseData = expenses.map(e => `Descripción: ${e.description}, Monto: ${e.amount}, Categoría: ${e.category}`).join('\n');
+        const prompt = `Analiza la siguiente lista de gastos de un salón de belleza. Proporciona un resumen de los gastos principales y 3 sugerencias para optimizar los costos. La respuesta debe estar en un formato de lista numerada y ser concisa.
+
+Lista de gastos:
+${expenseData}`;
+
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+        const payload = {
+            contents: [{ parts: [{ text: prompt }] }],
+        };
+
+        try {
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const result = await response.json();
+            const generatedText = result?.candidates?.[0]?.content?.parts?.[0]?.text || 'Error al generar el análisis. Inténtalo de nuevo.';
+            setExpenseAnalysis(generatedText);
+            setShowExpenseAnalysis(true);
+        } catch (error) {
+            console.error("Error al llamar a la API de Gemini:", error);
+            setExpenseAnalysis('Error al generar el análisis. Por favor, revisa la conexión.');
+            setShowExpenseAnalysis(true);
+        } finally {
+            setGeneratingContent(false);
+        }
+    };
+
+    const handleDeleteItem = async (type, id) => {
+        try {
+            const docRef = doc(db, `artifacts/${appId}/users/${userId}/${type}`, id);
+            await deleteDoc(docRef);
+        } catch (e) { console.error(`Error al eliminar ${type}: `, e); }
+    };
+
+    const generateGoogleCalendarLink = (appointment) => {
+        const date = new Date(`${appointment.date}T${appointment.time}`);
+        const startDate = date.toISOString().replace(/-|:|\.\d{3}/g, '');
+        const endDate = new Date(date.getTime() + appointment.duration * 60000).toISOString().replace(/-|:|\.\d{3}/g, '');
+        const performerEmail = performers.find(p => p.id === appointment.performerId)?.email;
+        const url = new URL('https://calendar.google.com/calendar/render');
+        url.searchParams.set('action', 'TEMPLATE');
+        url.searchParams.set('text', `Turno: ${appointment.serviceName}`);
+        url.searchParams.set('dates', `${startDate}/${endDate}`);
+        url.searchParams.set('details', `Servicio: ${appointment.serviceName}\nPrecio: ${formatCurrency(appointment.price)}\nRealizado por: ${appointment.performerName}`);
+        url.searchParams.set('add', performerEmail);
+        return url.toString();
+    };
+
+    const TabButton = ({ tab, text }) => (
+        <button
+            onClick={() => setActiveTab(tab)}
+            className={`px-4 py-2 font-semibold rounded-full shadow-md transition-all duration-300 ${activeTab === tab ? 'bg-purple-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-200'}`}
+        >
+            {text}
+        </button>
+    );
+
+    const formatCurrency = (amount) => {
+        return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(amount);
+    };
+
+    if (loading) {
+        return <div className="flex items-center justify-center min-h-screen text-lg text-gray-600">Cargando...</div>;
+    }
+
+    return (
+        <div className="min-h-screen bg-gray-100 p-4 font-sans">
+            <style>
+                {`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+                body { font-family: 'Inter', sans-serif; }`}
+            </style>
+            <div className="max-w-4xl mx-auto">
+                <header className="text-center mb-6">
+                    <h1 className="text-3xl md:text-4xl font-bold text-gray-800">Control de Salón y Spa</h1>
+                    <p className="text-sm text-gray-500 mt-1">Usuario: {userId}</p>
+                </header>
+
+                <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
+                    <h2 className="text-xl font-bold mb-4 text-gray-700">Resumen Financiero</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
+                        <div className="bg-red-50 p-4 rounded-lg">
+                            <h3 className="text-sm font-medium text-gray-500">Gastos Totales</h3>
+                            <p className="text-2xl font-bold text-red-600">{formatCurrency(totalExpenses)}</p>
+                        </div>
+                        {Object.entries(performerEarnings).map(([performer, earnings]) => (
+                            <div key={performer} className="bg-green-50 p-4 rounded-lg">
+                                <h3 className="text-sm font-medium text-gray-500">Ganancia de {performer}</h3>
+                                <p className="text-2xl font-bold text-green-600">{formatCurrency(earnings)}</p>
+                            </div>
+                        ))}
+                        <div className="bg-blue-50 p-4 rounded-lg">
+                            <h3 className="text-sm font-medium text-gray-500">Ganancia de la Empresa</h3>
+                            <p className="text-2xl font-bold text-blue-600">{formatCurrency(companyEarnings)}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="flex justify-center space-x-4 mb-6 overflow-x-auto p-2">
+                    <TabButton tab="stock" text="Inventario" />
+                    <TabButton tab="definedServices" text="Servicios" />
+                    <TabButton tab="expenses" text="Gastos" />
+                    <TabButton tab="clients" text="Clientes" />
+                    <TabButton tab="performers" text="Personal" />
+                    <TabButton tab="appointments" text="Turnos" />
+                </div>
+
+                <div className="bg-white rounded-xl shadow-lg p-6">
+                    {activeTab === 'stock' && (
+                        <div>
+                            <h2 className="text-2xl font-bold mb-4 text-gray-800">Inventario de Productos</h2>
+                            <form className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" onSubmit={(e) => { e.preventDefault(); handleAddProduct(); }}>
+                                <input type="text" placeholder="Nombre del Producto" value={newProductName} onChange={(e) => setNewProductName(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="number" placeholder="Precio de Compra" value={newProductPrice} onChange={(e) => setNewProductPrice(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="number" placeholder="Cantidad Inicial" value={newProductStock} onChange={(e) => setNewProductStock(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <button type="submit" className="p-3 bg-purple-500 text-white rounded-lg font-bold hover:bg-purple-600 transition-colors">Agregar Producto</button>
+                            </form>
+                            <div>
+                                <h3 className="text-xl font-bold mb-3 text-gray-700">Productos en Stock</h3>
+                                <div className="space-y-4">
+                                    {products.map(product => (
+                                        <div key={product.id} className="bg-gray-50 p-4 rounded-lg flex flex-col md:flex-row items-center justify-between">
+                                            <div className="text-sm md:text-base">
+                                                <p className="font-bold">{product.name}</p>
+                                                <p className="text-gray-600">Precio de Compra: {formatCurrency(product.purchasePrice)}</p>
+                                                <p className="text-gray-600">Stock Actual: {product.currentStock}</p>
+                                                <p className="text-gray-600">Uso: {product.usageCount} clientes</p>
+                                                <p className="text-gray-600">Costo por Cliente: {formatCurrency(product.costPerClient)}</p>
+                                            </div>
+                                            <div className="mt-2 md:mt-0 flex space-x-2">
+                                                <button onClick={() => handleUpdateProductUsage(product.id)} className="p-2 bg-blue-500 text-white text-sm rounded-lg hover:bg-blue-600">Usar (+1 cliente)</button>
+                                                <button onClick={() => handleProductFinished(product.id)} className="p-2 bg-green-500 text-white text-sm rounded-lg hover:bg-green-600">Se Acabó</button>
+                                                <button onClick={() => handleDeleteItem('products', product.id)} className="p-2 bg-red-500 text-white text-sm rounded-lg hover:bg-red-600">Eliminar</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="mt-8 pt-8 border-t border-gray-200">
+                                <h2 className="text-2xl font-bold mb-4 text-gray-800">Cálculo de Distribución de Ganancias</h2>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <input type="number" placeholder="Costo del Servicio ($)" value={calcServiceCost} onChange={(e) => setCalcServiceCost(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                    <input type="number" placeholder="Costo del Producto de Inventario ($)" value={calcProductCost} onChange={(e) => setCalcProductCost(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                </div>
+                                <button onClick={handleCostCalculation} className="mt-4 w-full p-3 bg-blue-500 text-white rounded-lg font-bold hover:bg-blue-600 transition-colors">Calcular</button>
+                                {calcError && (
+                                    <div className="mt-4 p-3 bg-red-100 text-red-700 rounded-lg">{calcError}</div>
+                                )}
+                                {calcResults && (
+                                    <div className="mt-4 p-4 bg-green-100 rounded-lg">
+                                        <h3 className="text-lg font-bold text-green-800 mb-2">Resultados del Cálculo</h3>
+                                        <p className="text-gray-700">Ganancia para el Personal (60%): <span className="font-bold">{formatCurrency(calcResults.personalShare)}</span></p>
+                                        <p className="text-gray-700">Ganancia para la Empresa (40% + Costo de Producto): <span className="font-bold">{formatCurrency(calcResults.companyShare)}</span></p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+                    {activeTab === 'definedServices' && (
+                        <div>
+                            <h2 className="text-2xl font-bold mb-4 text-gray-800">Servicios</h2>
+                            <form className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" onSubmit={(e) => { e.preventDefault(); handleAddDefinedService(); }}>
+                                <input type="text" placeholder="Nombre (ej. Corte, Color)" value={newDefinedService.name} onChange={(e) => setNewDefinedService({ ...newDefinedService, name: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="number" placeholder="Precio" value={newDefinedService.price} onChange={(e) => setNewDefinedService({ ...newDefinedService, price: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="number" placeholder="Duración (min)" value={newDefinedService.duration} onChange={(e) => setNewDefinedService({ ...newDefinedService, duration: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <button type="submit" className="p-3 bg-purple-500 text-white rounded-lg font-bold hover:bg-purple-600 transition-colors">Agregar Servicio</button>
+                            </form>
+                            <div>
+                                <h3 className="text-xl font-bold mb-3 text-gray-700">Servicios Definidos</h3>
+                                <div className="space-y-4">
+                                    {definedServices.map(service => (
+                                        <div key={service.id} className="bg-gray-50 p-4 rounded-lg flex items-center justify-between">
+                                            <p className="font-bold">{service.name}</p>
+                                            <p className="text-gray-600">Precio: {formatCurrency(service.price)}</p>
+                                            <p className="text-gray-600">Duración: {service.duration} min</p>
+                                            <button onClick={() => handleDeleteItem('definedServices', service.id)} className="p-2 bg-red-500 text-white text-sm rounded-lg hover:bg-red-600">Eliminar</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {activeTab === 'expenses' && (
+                        <div>
+                            <h2 className="text-2xl font-bold mb-4 text-gray-800">Control de Gastos</h2>
+                            <form className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" onSubmit={(e) => { e.preventDefault(); handleAddExpense(); }}>
+                                <input type="text" placeholder="Descripción del gasto" value={newExpenseDescription} onChange={(e) => setNewExpenseDescription(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 col-span-1 md:col-span-2" />
+                                <input type="number" placeholder="Monto" value={newExpenseAmount} onChange={(e) => setNewExpenseAmount(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <select value={newExpenseCategory} onChange={(e) => setNewExpenseCategory(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white">
+                                    <option value="">Seleccionar categoría</option>
+                                    {expenseCategories.map(cat => (
+                                        <option key={cat} value={cat}>{cat}</option>
+                                    ))}
+                                </select>
+                                <button type="submit" className="p-3 bg-purple-500 text-white rounded-lg font-bold hover:bg-purple-600 transition-colors col-span-full md:col-span-1">Registrar Gasto</button>
+                            </form>
+                            <button onClick={handleAnalyzeExpenses} className="p-3 bg-blue-500 text-white rounded-lg font-bold hover:bg-blue-600 transition-colors w-full mb-6 flex items-center justify-center">
+                                {generatingContent ? 'Analizando...' : 'Analizar Gastos ✨'}
+                            </button>
+                            <div>
+                                <h3 className="text-xl font-bold mb-3 text-gray-700">Historial de Gastos</h3>
+                                <div className="space-y-4">
+                                    {expenses.map(expense => (
+                                        <div key={expense.id} className="bg-gray-50 p-4 rounded-lg flex flex-col md:flex-row items-center justify-between">
+                                            <div className="text-sm md:text-base">
+                                                <p className="font-bold">{expense.description}</p>
+                                                <p className="text-gray-600">Categoría: {expense.category}</p>
+                                                <p className="text-gray-600">Monto: {formatCurrency(expense.amount)}</p>
+                                            </div>
+                                            <button onClick={() => handleDeleteItem('expenses', expense.id)} className="mt-2 md:mt-0 p-2 bg-red-500 text-white text-sm rounded-lg hover:bg-red-600">Eliminar</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {activeTab === 'clients' && (
+                        <div>
+                            <h2 className="text-2xl font-bold mb-4 text-gray-800">Base de Datos de Clientes</h2>
+                            <form className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6" onSubmit={(e) => { e.preventDefault(); editingClient ? handleUpdateClient() : handleAddClient(); }}>
+                                <input type="text" placeholder="Nombre" value={newClientName} onChange={(e) => setNewClientName(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="text" placeholder="Apellido" value={newClientLastName} onChange={(e) => setNewClientLastName(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="text" placeholder="Teléfono" value={newClientPhone} onChange={(e) => setNewClientPhone(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="email" placeholder="Correo Electrónico" value={newClientEmail} onChange={(e) => setNewClientEmail(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <button type="submit" className="p-3 bg-purple-500 text-white rounded-lg font-bold hover:bg-purple-600 transition-colors col-span-full">
+                                    {editingClient ? 'Actualizar Cliente' : 'Agregar Cliente'}
+                                </button>
+                            </form>
+                            <button onClick={handleGenerateMarketingIdeas} className="p-3 bg-blue-500 text-white rounded-lg font-bold hover:bg-blue-600 transition-colors w-full mb-6 flex items-center justify-center">
+                                {generatingContent ? 'Generando Ideas...' : 'Generar Ideas de Marketing ✨'}
+                            </button>
+                            <div>
+                                <h3 className="text-xl font-bold mb-3 text-gray-700">Lista de Clientes</h3>
+                                <div className="space-y-4">
+                                    {clients.map(client => (
+                                        <div key={client.id} className="bg-gray-50 p-4 rounded-lg flex flex-col md:flex-row items-center justify-between">
+                                            <div className="text-sm md:text-base">
+                                                <p className="font-bold">{client.name} {client.lastName}</p>
+                                                <p className="text-gray-600">Teléfono: {client.phone}</p>
+                                                <p className="text-gray-600">Email: {client.email}</p>
+                                                <p className="text-gray-600">Puntos: {client.points || 0}</p>
+                                            </div>
+                                            <div className="mt-2 md:mt-0 flex space-x-2">
+                                                <button onClick={() => handleEditClient(client)} className="p-2 bg-blue-500 text-white text-sm rounded-lg hover:bg-blue-600">Editar</button>
+                                                <button onClick={() => handleDeleteItem('clients', client.id)} className="p-2 bg-red-500 text-white text-sm rounded-lg hover:bg-red-600">Eliminar</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {activeTab === 'performers' && (
+                        <div>
+                            <h2 className="text-2xl font-bold mb-4 text-gray-800">Gestión de Personal</h2>
+                            <form className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6" onSubmit={(e) => { e.preventDefault(); editingPerformer ? handleUpdatePerformer() : handleAddPerformer(); }}>
+                                <input type="text" placeholder="Nombre" value={newPerformerName} onChange={(e) => setNewPerformerName(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="email" placeholder="Correo Electrónico" value={newPerformerEmail} onChange={(e) => setNewPerformerEmail(e.target.value)} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <button type="submit" className="p-3 bg-purple-500 text-white rounded-lg font-bold hover:bg-purple-600 transition-colors">
+                                    {editingPerformer ? 'Actualizar Personal' : 'Agregar Personal'}
+                                </button>
+                            </form>
+                            <div>
+                                <h3 className="text-xl font-bold mb-3 text-gray-700">Personal Registrado</h3>
+                                <div className="space-y-4">
+                                    {performers.map(performer => (
+                                        <div key={performer.id} className="bg-gray-50 p-4 rounded-lg flex items-center justify-between">
+                                            <div className="text-sm md:text-base">
+                                                <p className="font-bold">{performer.name}</p>
+                                                <p className="text-gray-600">Email: {performer.email}</p>
+                                            </div>
+                                            <div className="flex space-x-2">
+                                                <button onClick={() => handleEditPerformer(performer)} className="p-2 bg-blue-500 text-white text-sm rounded-lg hover:bg-blue-600">Editar</button>
+                                                <button onClick={() => handleDeleteItem('performers', performer.id)} className="p-2 bg-red-500 text-white text-sm rounded-lg hover:bg-red-600">Eliminar</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {activeTab === 'appointments' && (
+                        <div>
+                            <h2 className="text-2xl font-bold mb-4 text-gray-800">{editingAppointment ? 'Editar Turno' : 'Gestión de Turnos'}</h2>
+                            <form className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-6" onSubmit={(e) => { e.preventDefault(); editingAppointment ? handleUpdateAppointment() : handleAddAppointment(); }}>
+                                <input type="date" value={newAppointment.date} onChange={(e) => setNewAppointment({ ...newAppointment, date: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <input type="time" value={newAppointment.time} onChange={(e) => setNewAppointment({ ...newAppointment, time: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <select value={newAppointment.serviceId} onChange={(e) => setNewAppointment({ ...newAppointment, serviceId: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white">
+                                    <option value="">Servicio</option>
+                                    {definedServices.map(s => (<option key={s.id} value={s.id}>{s.name} ({s.duration} min)</option>))}
+                                </select>
+                                <select value={newAppointment.performerId} onChange={(e) => setNewAppointment({ ...newAppointment, performerId: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white">
+                                    <option value="">Personal</option>
+                                    {performers.map(p => (<option key={p.id} value={p.id}>{p.name}</option>))}
+                                </select>
+                                <select value={newAppointment.clientId} onChange={(e) => setNewAppointment({ ...newAppointment, clientId: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white">
+                                    <option value="">Cliente</option>
+                                    {clients.map(c => (<option key={c.id} value={c.id}>{c.name} {c.lastName}</option>))}
+                                </select>
+                                <input type="number" placeholder="Precio" value={newAppointment.price} onChange={(e) => setNewAppointment({ ...newAppointment, price: e.target.value })} className="p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                                <button type="submit" className="p-3 bg-purple-500 text-white rounded-lg font-bold hover:bg-purple-600 transition-colors col-span-full">
+                                    {editingAppointment ? 'Actualizar Turno' : 'Agendar Turno'}
+                                </button>
+                            </form>
+                            <div>
+                                <h3 className="text-xl font-bold mb-3 text-gray-700">Turnos Agendados</h3>
+                                <div className="space-y-4">
+                                    {appointments.map(appointment => (
+                                        <div key={appointment.id} className="bg-gray-50 p-4 rounded-lg flex flex-col md:flex-row items-center justify-between">
+                                            <div className="text-sm md:text-base">
+                                                <p className="font-bold">{appointment.serviceName} con {appointment.performerName}</p>
+                                                <p className="text-gray-600">Cliente: {appointment.clientName || 'N/A'}</p>
+                                                <p className="text-gray-600">Fecha: {appointment.date} Hora: {appointment.time}</p>
+                                                <p className="text-gray-600">Duración: {appointment.duration} min</p>
+                                                <p className="text-gray-600">Estado: <span className={`font-bold ${appointment.status === 'Completado' ? 'text-green-600' : appointment.status === 'Cancelado' ? 'text-red-600' : 'text-gray-600'}`}>{appointment.status}</span></p>
+                                                <p className="text-gray-600">Precio: {formatCurrency(appointment.price)}</p>
+                                            </div>
+                                            <div className="mt-2 md:mt-0 flex flex-wrap space-x-2 space-y-2 md:space-y-0">
+                                                <button onClick={() => handleEditAppointment(appointment)} className="p-2 bg-yellow-500 text-white text-sm rounded-lg hover:bg-yellow-600">Editar</button>
+                                                {appointment.status === 'Pendiente' && (
+                                                    <>
+                                                        <button onClick={() => handleUpdateAppointmentStatus(appointment.id, 'Completado')} className="p-2 bg-green-500 text-white text-sm rounded-lg hover:bg-green-600">Completar</button>
+                                                        <button onClick={() => handleUpdateAppointmentStatus(appointment.id, 'Cancelado')} className="p-2 bg-red-500 text-white text-sm rounded-lg hover:bg-red-600">Cancelar</button>
+                                                        <a href={generateGoogleCalendarLink(appointment)} target="_blank" rel="noopener noreferrer" className="p-2 bg-blue-500 text-white text-sm rounded-lg hover:bg-blue-600">Agregar a Calendar</a>
+                                                    </>
+                                                )}
+                                                <button onClick={() => handleDeleteItem('appointments', appointment.id)} className="p-2 bg-gray-500 text-white text-sm rounded-lg hover:bg-gray-600">Eliminar</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+            {showEmailModal && (
+                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-lg p-6 shadow-xl max-w-lg w-full">
+                        <h3 className="text-xl font-bold mb-4 text-gray-800">Copia este mensaje para enviar por correo</h3>
+                        <div className="bg-gray-100 p-4 rounded-lg overflow-auto max-h-96 whitespace-pre-wrap text-gray-700">
+                            {generatingContent ? 'Generando mensaje...' : emailContent}
+                        </div>
+                        <div className="flex justify-end mt-4">
+                            <button onClick={() => {
+                                navigator.clipboard.writeText(emailContent);
+                                setShowEmailModal(false);
+                            }} className="p-2 bg-blue-500 text-white rounded-lg font-bold hover:bg-blue-600">
+                                Copiar y Cerrar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showMarketingModal && (
+                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-lg p-6 shadow-xl max-w-lg w-full">
+                        <h3 className="text-xl font-bold mb-4 text-gray-800">Ideas de Marketing ✨</h3>
+                        <div className="bg-gray-100 p-4 rounded-lg overflow-auto max-h-96 whitespace-pre-wrap text-gray-700">
+                            {generatingContent ? 'Generando ideas...' : marketingIdeas}
+                        </div>
+                        <div className="flex justify-end mt-4">
+                            <button onClick={() => setShowMarketingModal(false)} className="p-2 bg-red-500 text-white rounded-lg font-bold hover:bg-red-600">
+                                Cerrar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showExpenseAnalysis && (
+                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-lg p-6 shadow-xl max-w-lg w-full">
+                        <h3 className="text-xl font-bold mb-4 text-gray-800">Análisis de Gastos ✨</h3>
+                        <div className="bg-gray-100 p-4 rounded-lg overflow-auto max-h-96 whitespace-pre-wrap text-gray-700">
+                            {generatingContent ? 'Analizando gastos...' : expenseAnalysis}
+                        </div>
+                        <div className="flex justify-end mt-4">
+                            <button onClick={() => setShowExpenseAnalysis(false)} className="p-2 bg-red-500 text-white rounded-lg font-bold hover:bg-red-600">
+                                Cerrar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+export default App;
